@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The চাঁদা বাজির ম্যাপ</title>
+    
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;500;600;700&family=Tiro+Bangla:ital@0;1&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <!-- Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        display: ['Tiro Bangla', 'serif'],
+                        body: ['Hind Siliguri', 'sans-serif'],
+                    },
+                    colors: {
+                        bg: '#0a0a0f',
+                        fg: '#f5f5f7',
+                        muted: '#6b7280',
+                        accent: '#ef4444',
+                        accentDark: '#b91c1c',
+                        card: '#16161d',
+                        cardHover: '#1f1f2a',
+                        border: '#2a2a35',
+                        verified: '#f59e0b',
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --fg: #f5f5f7;
+            --muted: #6b7280;
+            --accent: #ef4444;
+            --accent-dark: #b91c1c;
+            --card: #16161d;
+            --border: #2a2a35;
+            --verified: #f59e0b;
+        }
+        
+        * { box-sizing: border-box; }
+        
+        body {
+            font-family: 'Hind Siliguri', sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            overflow-x: hidden;
+        }
+        
+        .font-display { font-family: 'Tiro Bangla', serif; }
+        
+        .bg-pattern {
+            background-image: 
+                radial-gradient(ellipse at 20% 0%, rgba(239, 68, 68, 0.08) 0%, transparent 50%),
+                radial-gradient(ellipse at 80% 100%, rgba(239, 68, 68, 0.05) 0%, transparent 50%),
+                linear-gradient(180deg, var(--bg) 0%, #0f0f16 100%);
+        }
+        
+        .grid-overlay {
+            background-image: 
+                linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+            background-size: 50px 50px;
+        }
+        
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: var(--card); }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+        
+        .leaflet-container {
+            background: #1a1a24;
+            font-family: 'Hind Siliguri', sans-serif;
+        }
+        
+        .leaflet-popup-content-wrapper {
+            background: var(--card);
+            color: var(--fg);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+        }
+        
+        .leaflet-popup-tip { background: var(--card); }
+        .leaflet-popup-content { margin: 16px 20px; font-family: 'Hind Siliguri', sans-serif; }
+        
+        .custom-marker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
+            background: var(--accent);
+            border-radius: 50% 50% 50% 0;
+            transform: rotate(-45deg);
+            border: 3px solid #fff;
+            box-shadow: 0 4px 12px rgba(239, 68, 68, 0.4);
+            transition: all 0.2s ease;
+        }
+        
+        .custom-marker:hover {
+            transform: rotate(-45deg) scale(1.1);
+            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.6);
+        }
+        
+        .custom-marker.verified {
+            background: var(--verified);
+            border-color: #fcd34d;
+            box-shadow: 0 4px 12px rgba(245, 158, 11, 0.5);
+        }
+        
+        .custom-marker-inner {
+            transform: rotate(45deg);
+            color: white;
+            font-weight: 700;
+            font-size: 14px;
+        }
+        
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(30px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .animate-fadeInUp { animation: fadeInUp 0.6s ease forwards; }
+        .pulse-dot { animation: pulse 2s infinite; }
+        
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+        
+        .modal-overlay {
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
+            transition: all 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .btn-primary::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+            transition: left 0.5s ease;
+        }
+        
+        .btn-primary:hover::before { left: 100%; }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(239, 68, 68, 0.4);
+        }
+        .btn-primary:active { transform: translateY(0); }
+        
+        .input-field {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            transition: all 0.2s ease;
+        }
+        
+        .input-field:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
+            outline: none;
+        }
+        
+        .report-card { transition: all 0.3s ease; }
+        .report-card:hover {
+            background: var(--card);
+            transform: translateX(4px);
+        }
+        
+        .stat-number {
+            background: linear-gradient(135deg, var(--fg) 0%, var(--muted) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        :focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+        
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .vote-btn { transition: all 0.15s ease; }
+        .vote-btn:hover { transform: scale(1.1); }
+        .vote-btn:active { transform: scale(0.95); }
+        .vote-btn.voted { opacity: 0.5; pointer-events: none; }
+        
+        .badge-verified {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            color: white;
+            font-size: 10px;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        
+        .badge-hidden {
+            background: rgba(107, 114, 128, 0.3);
+            color: #9ca3af;
+            font-size: 10px;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body class="bg-pattern min-h-screen">
+    <div class="grid-overlay fixed inset-0 pointer-events-none"></div>
+    
+    <!-- Header -->
+    <header class="fixed top-0 left-0 right-0 z-50 bg-bg/80 backdrop-blur-lg border-b border-border">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16 sm:h-20">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl overflow-hidden shadow-lg shadow-accent/20 bg-white flex items-center justify-center">
+                        <img src="https://i.ibb.co/s97KQYwb/file-68.jpg" alt="Logo" class="w-full h-full object-cover">
+                    </div>
+                    <div>
+                        <h1 class="font-display text-lg sm:text-xl font-bold text-fg leading-tight">The চাঁদা বাজির ম্যাপ</h1>
+                        <p class="text-xs text-muted hidden sm:block">Report extortion in your area</p>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-2 sm:gap-4">
+                    <div class="hidden md:flex items-center gap-6 mr-4">
+                        <div class="text-center">
+                            <p class="text-2xl font-bold stat-number" id="totalCount">0</p>
+                            <p class="text-xs text-muted">Total Reports</p>
+                        </div>
+                        <div class="w-px h-8 bg-border"></div>
+                        <div class="text-center">
+                            <p class="text-2xl font-bold stat-number" id="verifiedCount">0</p>
+                            <p class="text-xs text-muted">Verified</p>
+                        </div>
+                    </div>
+                    
+                    <button 
+                        id="addReportBtn"
+                        class="btn-primary px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl text-white font-semibold text-sm sm:text-base flex items-center gap-2"
+                        aria-label="Add new report"
+                    >
+                        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        <span class="hidden sm:inline">রিপোর্ট করুন</span>
+                        <span class="sm:hidden">রিপোর্ট</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+    
+    <!-- Main Content -->
+    <main class="pt-16 sm:pt-20 relative z-10">
+        
+        <!-- Intro Section with Logo -->
+        <section class="px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16 pb-8 sm:pb-12">
+            <div class="max-w-4xl mx-auto text-center animate-fadeInUp">
+                <div class="relative inline-block mb-8">
+                    <div class="absolute -inset-4 bg-gradient-to-r from-accent/20 via-transparent to-accent/20 rounded-3xl blur-2xl opacity-50"></div>
+                    <img 
+                        src="https://i.ibb.co/s97KQYwb/file-68.jpg" 
+                        alt="চাঁদা বাজির ম্যাপ Logo" 
+                        class="relative w-28 h-28 sm:w-36 sm:h-36 rounded-2xl shadow-2xl border-2 border-white/10 object-cover mx-auto"
+                    >
+                </div>
+                <h2 class="font-display text-3xl sm:text-4xl lg:text-5xl font-bold mb-4 leading-tight">
+                    <span class="text-fg">চাঁদাবাজির </span>
+                    <span class="text-accent">অবস্থান </span>
+                    <span class="text-fg">চিহ্নিত করুন</span>
+                </h2>
+                <p class="text-muted text-base sm:text-lg max-w-2xl mx-auto leading-relaxed mb-6">
+                    আপনার এলাকায় চাঁদাবাজির ঘটনা রিপোর্ট করুন। ম্যাপে পিন করুন এবং সবাইকে সতর্ক করুন। একসাথে আমরা নিরাপদ সমাজ গড়ব।
+                </p>
+            </div>
+        </section>
+
+        <!-- Map Section -->
+        <section class="px-4 sm:px-6 lg:px-8 pb-8">
+            <div class="max-w-7xl mx-auto">
+                <div class="relative animate-fadeInUp">
+                    <div class="absolute -inset-1 bg-gradient-to-r from-accent/20 via-transparent to-accent/20 rounded-2xl blur-xl"></div>
+                    <div class="relative bg-card rounded-2xl border border-border overflow-hidden shadow-2xl">
+                        <div class="px-4 sm:px-6 py-4 border-b border-border flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <div class="w-2 h-2 rounded-full bg-accent pulse-dot"></div>
+                                <span class="text-sm text-muted">লাইভ ম্যাপ</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button 
+                                    id="locateMeBtn"
+                                    class="px-3 py-1.5 rounded-lg bg-bg border border-border text-sm text-muted hover:text-fg hover:border-accent transition-all flex items-center gap-2"
+                                    aria-label="Find my location"
+                                >
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0013 3.06V1h-2v2.06A8.994 8.994 0 003.06 11H1v2h2.06A8.994 8.994 0 0011 20.94V23h2v-2.06A8.994 8.994 0 0020.94 13H23v-2h-2.06z"/>
+                                    </svg>
+                                    <span class="hidden sm:inline">আমার অবস্থান</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div id="map" class="h-[50vh] sm:h-[60vh] lg:h-[65vh]"></div>
+                        
+                        <div class="px-4 sm:px-6 py-3 border-t border-border bg-bg/50">
+                            <p class="text-xs sm:text-sm text-muted text-center">
+                                <span class="text-accent font-medium">টিপ:</span> ম্যাপে ক্লিক করে নতুন চাঁদাবাজির ঘটনা রিপোর্ট করুন
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <!-- Legend -->
+        <section class="px-4 sm:px-6 lg:px-8 pb-4">
+            <div class="max-w-7xl mx-auto">
+                <div class="flex flex-wrap items-center justify-center gap-4 text-xs text-muted">
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full bg-verified"></div>
+                        <span>ভেরিফাইড (অনেক লাইক)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full bg-accent"></div>
+                        <span>গুরুতর</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full bg-yellow-500"></div>
+                        <span>মধ্যম</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full bg-green-500"></div>
+                        <span>হালকা</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <!-- Reports Section -->
+        <section class="px-4 sm:px-6 lg:px-8 py-8 sm:py-12 border-t border-border">
+            <div class="max-w-7xl mx-auto">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="font-display text-xl sm:text-2xl font-bold text-fg flex items-center gap-3">
+                        <svg class="w-5 h-5 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+                        </svg>
+                        সাম্প্রতিক রিপোর্ট
+                    </h3>
+                    <span class="text-sm text-muted" id="reportCount">0 টি রিপোর্ট</span>
+                </div>
+                
+                <div id="reportsContainer" class="grid gap-3 sm:gap-4 max-h-96 overflow-y-auto hide-scrollbar pr-2">
+                    <div class="text-center py-12 text-muted">
+                        <svg class="w-12 h-12 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+                        </svg>
+                        <p>লোড হচ্ছে...</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Creator Section -->
+        <section class="px-4 sm:px-6 lg:px-8 py-12 sm:py-16 border-t border-border">
+            <div class="max-w-md mx-auto">
+                <div class="text-center mb-8">
+                    <h3 class="font-display text-xl sm:text-2xl font-bold text-fg mb-2">Developer</h3>
+                    <p class="text-sm text-muted"></p>
+                </div>
+                
+                <div class="bg-card rounded-2xl border border-border p-6 sm:p-8 text-center relative overflow-hidden">
+                    <div class="absolute top-0 left-0 right-0 h-24 bg-gradient-to-b from-accent/10 to-transparent"></div>
+                    
+                    <div class="relative">
+                        <img 
+                            src="https://i.ibb.co/Mym249W6/file-43.jpg" 
+                            alt="Mohiuddin Abdul Kadir" 
+                            class="w-24 h-24 sm:w-28 sm:h-28 rounded-full mx-auto mb-4 border-4 border-card object-cover shadow-lg ring-2 ring-accent/30"
+                        >
+                        
+                        <h4 class="font-display text-xl font-bold text-fg mb-1">Mohiuddin Abdul Kadir</h4>
+                        <p class="text-muted text-sm mb-6">Dhrubo</p>
+                        
+                        <div class="space-y-3">
+                            <!-- Email -->
+                            <a href="mailto:dhrubomohiuddinabdulkadir@gmail.com" class="flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl bg-bg border border-border hover:border-accent/50 transition-all group">
+                                <svg class="w-5 h-5 text-muted group-hover:text-accent transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                                </svg>
+                                <span class="text-sm text-muted group-hover:text-fg transition-colors truncate">dhrubomohiuddinabdulkadir@gmail.com</span>
+                            </a>
+                            
+                            <!-- Facebook -->
+                            <a href="https://www.facebook.com/mohiuddin.abdul.kadir.2025" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl bg-bg border border-border hover:border-blue-500/50 transition-all group">
+                                <svg class="w-5 h-5 text-muted group-hover:text-blue-500 transition-colors" fill="currentColor" viewBox="0 0 24 24">
+                                    <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
+                                </svg>
+                                <span class="text-sm text-muted group-hover:text-fg transition-colors">Mohiuddin Abdul Kadir</span>
+                            </a>
+                            
+                            <!-- Instagram -->
+                            <a href="https://www.instagram.com/dhrubo_morse?igsh=aHNsazZyOTY4dWN2" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl bg-bg border border-border hover:border-pink-500/50 transition-all group">
+                                <svg class="w-5 h-5 text-muted group-hover:text-pink-500 transition-colors" fill="currentColor" viewBox="0 0 24 24">
+                                    <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
+                                </svg>
+                                <span class="text-sm text-muted group-hover:text-fg transition-colors">@dhrubo_morse</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+    
+    <footer class="border-t border-border py-6 sm:py-8 px-4 sm:px-6 lg:px-8 relative z-10">
+        <div class="max-w-7xl mx-auto text-center">
+            <p class="text-sm text-muted">Made with concern for Bangladesh. Stay safe, stay aware.</p>
+        </div>
+    </footer>
+    
+    <!-- Add Report Modal -->
+    <div id="reportModal" class="fixed inset-0 z-[100] hidden" role="dialog" aria-modal="true">
+        <div class="modal-overlay absolute inset-0 bg-black/70" id="modalOverlay"></div>
+        <div class="absolute inset-0 flex items-center justify-center p-4">
+            <div class="relative bg-card rounded-2xl border border-border shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto animate-fadeInUp">
+                <div class="sticky top-0 bg-card border-b border-border px-6 py-4 flex items-center justify-between">
+                    <h3 class="font-display text-xl font-bold text-fg">নতুন রিপোর্ট</h3>
+                    <button id="closeModalBtn" class="p-2 rounded-lg hover:bg-bg transition-colors text-muted hover:text-fg" aria-label="Close modal">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                
+                <form id="reportForm" class="p-6 space-y-5">
+                    <div class="p-4 rounded-xl bg-bg border border-border">
+                        <div class="flex items-center gap-3 mb-2">
+                            <svg class="w-5 h-5 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                            </svg>
+                            <span class="text-sm font-medium text-fg">অবস্থান নির্বাচিত</span>
+                        </div>
+                        <p class="text-xs text-muted" id="selectedLocation">ম্যাপে ক্লিক করুন</p>
+                        <input type="hidden" id="latInput" name="lat" required>
+                        <input type="hidden" id="lngInput" name="lng" required>
+                    </div>
+                    
+                    <div>
+                        <label for="areaName" class="block text-sm font-medium text-fg mb-2">এলাকার নাম</label>
+                        <input type="text" id="areaName" name="area_name" class="input-field w-full px-4 py-3 rounded-xl text-fg placeholder-muted" placeholder="যেমন: ধানমন্ডি, ঢাকা" required>
+                    </div>
+                    
+                    <div>
+                        <label for="title" class="block text-sm font-medium text-fg mb-2">শিরোনাম</label>
+                        <input type="text" id="title" name="title" class="input-field w-full px-4 py-3 rounded-xl text-fg placeholder-muted" placeholder="সংক্ষিপ্ত বিবরণ" required>
+                    </div>
+                    
+                    <div>
+                        <label for="description" class="block text-sm font-medium text-fg mb-2">বিস্তারিত বিবরণ</label>
+                        <textarea id="description" name="description" rows="4" class="input-field w-full px-4 py-3 rounded-xl text-fg placeholder-muted resize-none" placeholder="কী ঘটেছিল? কখন? কারা জড়িত?" required></textarea>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-fg mb-2">তীব্রতা</label>
+                        <div class="flex gap-3">
+                            <label class="flex-1">
+                                <input type="radio" name="severity" value="low" class="sr-only peer">
+                                <div class="p-3 rounded-xl border border-border bg-bg text-center cursor-pointer transition-all peer-checked:border-green-500 peer-checked:bg-green-500/10 peer-checked:text-green-400 hover:border-muted">
+                                    <span class="text-sm">হালকা</span>
+                                </div>
+                            </label>
+                            <label class="flex-1">
+                                <input type="radio" name="severity" value="medium" class="sr-only peer" checked>
+                                <div class="p-3 rounded-xl border border-border bg-bg text-center cursor-pointer transition-all peer-checked:border-yellow-500 peer-checked:bg-yellow-500/10 peer-checked:text-yellow-400 hover:border-muted">
+                                    <span class="text-sm">মধ্যম</span>
+                                </div>
+                            </label>
+                            <label class="flex-1">
+                                <input type="radio" name="severity" value="high" class="sr-only peer">
+                                <div class="p-3 rounded-xl border border-border bg-bg text-center cursor-pointer transition-all peer-checked:border-accent peer-checked:bg-accent/10 peer-checked:text-accent hover:border-muted">
+                                    <span class="text-sm">গুরুতর</span>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="btn-primary w-full py-4 rounded-xl text-white font-semibold text-base flex items-center justify-center gap-2" id="submitBtn">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                        </svg>
+                        রিপোর্ট জমা দিন
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Toast -->
+    <div id="toast" class="fixed bottom-4 right-4 z-[300] transform translate-y-20 opacity-0 transition-all duration-300">
+        <div class="bg-card border border-border rounded-xl px-6 py-4 shadow-2xl flex items-center gap-3">
+            <div id="toastIcon" class="w-8 h-8 rounded-full bg-green-500/20 flex items-center justify-center">
+                <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                </svg>
+            </div>
+            <p id="toastMessage" class="text-fg text-sm font-medium">Success!</p>
+        </div>
+    </div>
+
+    <script>
+        // ============================================
+        // SUPABASE CONFIGURATION
+        // ============================================
+        const SUPABASE_URL = 'https://vadyxabrdzdsrwktywyu.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZhZHl4YWJyZHpkc3J3a3R5d3l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzE3MzE3OTQsImV4cCI6MjA4NzMwNzc5NH0.1gijW3p7b_aZSAEhAZWo5ekWSte67uaC_Kll001GdjQ';
+        
+        // Thresholds
+        const VERIFIED_THRESHOLD = 5;
+        const HIDE_THRESHOLD = -5;
+        // ============================================
+        
+        let supabaseClient = null;
+        let map = null;
+        let markers = [];
+        let selectedLatLng = null;
+        let tempMarker = null;
+        let reportsData = [];
+        
+        // DOM Elements
+        let reportModal, reportForm, reportsContainer;
+        let addReportBtn, closeModalBtn, modalOverlay;
+        let latInput, lngInput, selectedLocationEl;
+        let totalCountEl, verifiedCountEl, reportCountEl;
+        let locateMeBtn, submitBtn;
+        
+        function getVotedReports() {
+            const voted = localStorage.getItem('voted_reports');
+            return voted ? JSON.parse(voted) : {};
+        }
+        
+        function saveVote(reportId, voteType) {
+            const voted = getVotedReports();
+            voted[reportId] = voteType;
+            localStorage.setItem('voted_reports', JSON.stringify(voted));
+        }
+        
+        function hasVoted(reportId) {
+            const voted = getVotedReports();
+            return voted[reportId] || null;
+        }
+        
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toastMessage');
+            const toastIcon = document.getElementById('toastIcon');
+            
+            if (!toast || !toastMessage || !toastIcon) return;
+            
+            toastMessage.textContent = message;
+            
+            if (isError) {
+                toastIcon.className = 'w-8 h-8 rounded-full bg-accent/20 flex items-center justify-center';
+                toastIcon.innerHTML = '<svg class="w-4 h-4 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>';
+            } else {
+                toastIcon.className = 'w-8 h-8 rounded-full bg-green-500/20 flex items-center justify-center';
+                toastIcon.innerHTML = '<svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>';
+            }
+            
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+            
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+                toast.classList.remove('translate-y-0', 'opacity-100');
+            }, 3000);
+        }
+        
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            return date.toLocaleDateString('bn-BD', { year: 'numeric', month: 'short', day: 'numeric' });
+        }
+        
+        function getSeverityColor(severity) {
+            const colors = { low: '#22c55e', medium: '#eab308', high: '#ef4444' };
+            return colors[severity] || colors.medium;
+        }
+        
+        function getSeverityText(severity) {
+            const texts = { low: 'হালকা', medium: 'মধ্যম', high: 'গুরুতর' };
+            return texts[severity] || 'মধ্যম';
+        }
+        
+        function getReportStatus(report) {
+            const score = (report.likes || 0) - (report.dislikes || 0);
+            
+            if (report.likes >= VERIFIED_THRESHOLD && score > 0) return 'verified';
+            if (score < HIDE_THRESHOLD) return 'hidden';
+            return 'normal';
+        }
+        
+        // Map Functions
+        function initMap() {
+            map = L.map('map', { center: [23.8103, 90.4125], zoom: 12, zoomControl: true });
+            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap',
+                maxZoom: 19
+            }).addTo(map);
+            
+            map.on('click', handleMapClick);
+            loadReports();
+        }
+        
+        function handleMapClick(e) {
+            const { lat, lng } = e.latlng;
+            selectedLatLng = { lat, lng };
+            
+            if (latInput) latInput.value = lat.toFixed(6);
+            if (lngInput) lngInput.value = lng.toFixed(6);
+            if (selectedLocationEl) selectedLocationEl.textContent = `অক্ষাংশ: ${lat.toFixed(4)}, দ্রাঘিমা: ${lng.toFixed(4)}`;
+            
+            if (tempMarker) map.removeLayer(tempMarker);
+            
+            const tempIcon = L.divIcon({
+                className: '',
+                html: `<div class="custom-marker" style="background: #3b82f6;"><span class="custom-marker-inner">?</span></div>`,
+                iconSize: [36, 36],
+                iconAnchor: [18, 36]
+            });
+            
+            tempMarker = L.marker([lat, lng], { icon: tempIcon }).addTo(map);
+            openReportModal();
+        }
+        
+        function createMarkerIcon(report) {
+            const status = getReportStatus(report);
+            const severityColor = getSeverityColor(report.severity);
+            
+            let bgColor = severityColor;
+            let extraClass = '';
+            
+            if (status === 'verified') {
+                bgColor = '#f59e0b';
+                extraClass = 'verified';
+            }
+            
+            return L.divIcon({
+                className: '',
+                html: `<div class="custom-marker ${extraClass}" style="background: ${bgColor};"><span class="custom-marker-inner">!</span></div>`,
+                iconSize: [36, 36],
+                iconAnchor: [18, 36]
+            });
+        }
+        
+        function addMarkerToMap(report) {
+            const status = getReportStatus(report);
+            if (status === 'hidden') return;
+            
+            const icon = createMarkerIcon(report);
+            const statusBadge = status === 'verified' ? '<span class="badge-verified"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M6.267 3.455a3.066 3.066 0 001.745-.723 3.066 3.066 0 013.976 0 3.066 3.066 0 001.745.723 3.066 3.066 0 012.812 2.812c.051.643.304 1.254.723 1.745a3.066 3.066 0 010 3.976 3.066 3.066 0 00-.723 1.745 3.066 3.066 0 01-2.812 2.812 3.066 3.066 0 00-1.745.723 3.066 3.066 0 01-3.976 0 3.066 3.066 0 00-1.745-.723 3.066 3.066 0 01-2.812-2.812 3.066 3.066 0 00-.723-1.745 3.066 3.066 0 010-3.976 3.066 3.066 0 00.723-1.745 3.066 3.066 0 012.812-2.812zm7.44 5.252a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg> ভেরিফাইড</span>' : '';
+            
+            const marker = L.marker([report.latitude, report.longitude], { icon: icon })
+                .addTo(map)
+                .bindPopup(`
+                    <div class="min-w-[220px]">
+                        ${statusBadge}
+                        <h4 class="font-bold text-base mb-1 mt-1">${report.title}</h4>
+                        <p class="text-xs text-muted mb-2">${report.area_name}</p>
+                        <p class="text-sm mb-3">${report.description}</p>
+                        <div class="flex items-center justify-between text-xs mb-3">
+                            <span style="color: ${getSeverityColor(report.severity)}">${getSeverityText(report.severity)}</span>
+                            <span class="text-muted">${formatDate(report.created_at)}</span>
+                        </div>
+                        <div class="flex items-center gap-2 pt-2 border-t border-border">
+                            <button onclick="handleVote('${report.id}', 'like')" class="vote-btn flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-500/10 text-green-400 text-xs font-medium hover:bg-green-500/20 ${hasVoted(report.id) ? 'voted' : ''}">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5"/></svg>
+                                ${report.likes || 0}
+                            </button>
+                            <button onclick="handleVote('${report.id}', 'dislike')" class="vote-btn flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gray-500/10 text-gray-400 text-xs font-medium hover:bg-gray-500/20 ${hasVoted(report.id) ? 'voted' : ''}">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 018.736 3h4.018a2 2 0 01.485.06l3.76.94m-7 10v5a2 2 0 002 2h.096c.5 0 .905-.405.905-.904 0-.715.211-1.413.608-2.008L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5"/></svg>
+                                ${report.dislikes || 0}
+                            </button>
+                        </div>
+                    </div>
+                `);
+            
+            markers.push(marker);
+        }
+        
+        function clearMarkers() {
+            markers.forEach(marker => map.removeLayer(marker));
+            markers = [];
+        }
+        
+        function locateUser() {
+            if (!navigator.geolocation) {
+                showToast('আপনার ব্রাউজার লোকেশন সাপোর্ট করে না', true);
+                return;
+            }
+            
+            locateMeBtn.disabled = true;
+            locateMeBtn.innerHTML = '<svg class="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-width="2" stroke-dasharray="30 60"/></svg><span class="hidden sm:inline">খুঁজছি...</span>';
+            
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    const { latitude, longitude } = position.coords;
+                    map.setView([latitude, longitude], 15);
+                    
+                    L.circleMarker([latitude, longitude], {
+                        radius: 8, fillColor: '#3b82f6', color: '#fff',
+                        weight: 3, opacity: 1, fillOpacity: 0.8
+                    }).addTo(map).bindPopup('আপনার অবস্থান').openPopup();
+                    
+                    locateMeBtn.disabled = false;
+                    locateMeBtn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0013 3.06V1h-2v2.06A8.994 8.994 0 003.06 11H1v2h2.06A8.994 8.994 0 0011 20.94V23h2v-2.06A8.994 8.994 0 0020.94 13H23v-2h-2.06z"/></svg><span class="hidden sm:inline">আমার অবস্থান</span>';
+                },
+                () => {
+                    showToast('অবস্থান পাওয়া যায়নি', true);
+                    locateMeBtn.disabled = false;
+                    locateMeBtn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0013 3.06V1h-2v2.06A8.994 8.994 0 003.06 11H1v2h2.06A8.994 8.994 0 0011 20.94V23h2v-2.06A8.994 8.994 0 0020.94 13H23v-2h-2.06z"/></svg><span class="hidden sm:inline">আমার অবস্থান</span>';
+                },
+                { enableHighAccuracy: true, timeout: 10000 }
+            );
+        }
+        
+        function openReportModal() {
+            if (reportModal) {
+                reportModal.classList.remove('hidden');
+                document.body.style.overflow = 'hidden';
+            }
+        }
+        
+        function closeReportModal() {
+            if (reportModal) {
+                reportModal.classList.add('hidden');
+                document.body.style.overflow = '';
+            }
+            if (tempMarker) { map.removeLayer(tempMarker); tempMarker = null; }
+            if (reportForm) reportForm.reset();
+            selectedLatLng = null;
+            if (selectedLocationEl) selectedLocationEl.textContent = 'ম্যাপে ক্লিক করুন';
+        }
+        
+        function initSupabase() {
+            if (SUPABASE_URL === 'YOUR_SUPABASE_URL_HERE' || SUPABASE_ANON_KEY === 'YOUR_SUPABASE_ANON_KEY_HERE') {
+                console.warn('Supabase credentials not configured.');
+                return false;
+            }
+            try {
+                supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                return true;
+            } catch (error) {
+                console.error('Supabase init error:', error);
+                return false;
+            }
+        }
+        
+        async function loadReports() {
+            if (!supabaseClient) { showEmptyState(); return; }
+            
+            try {
+                const { data, error } = await supabaseClient
+                    .from('reports')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                reportsData = data || [];
+                clearMarkers();
+                
+                const sortedData = [...reportsData].sort((a, b) => {
+                    const statusA = getReportStatus(a);
+                    const statusB = getReportStatus(b);
+                    
+                    if (statusA === 'verified' && statusB !== 'verified') return -1;
+                    if (statusB === 'verified' && statusA !== 'verified') return 1;
+                    if (statusA === 'hidden' && statusB !== 'hidden') return 1;
+                    if (statusB === 'hidden' && statusA !== 'hidden') return -1;
+                    
+                    const scoreA = (a.likes || 0) - (a.dislikes || 0);
+                    const scoreB = (b.likes || 0) - (b.dislikes || 0);
+                    return scoreB - scoreA;
+                });
+                
+                sortedData.forEach((report) => addMarkerToMap(report));
+                
+                updateStats(reportsData);
+                renderReportList(sortedData);
+            } catch (error) {
+                console.error('Load error:', error);
+                showToast('রিপোর্ট লোড করতে সমস্যা হয়েছে', true);
+                showEmptyState();
+            }
+        }
+        
+        async function handleVote(reportId, voteType) {
+            if (!supabaseClient) {
+                showToast('Supabase সংযোগ নেই', true);
+                return;
+            }
+            
+            const existingVote = hasVoted(reportId);
+            if (existingVote) {
+                showToast('আপনি ইতিমধ্যে ভোট দিয়েছেন', true);
+                return;
+            }
+            
+            try {
+                const { error } = await supabaseClient.rpc('handle_vote', {
+                    report_id: reportId,
+                    vote_type: voteType
+                });
+                
+                if (error) throw error;
+                
+                saveVote(reportId, voteType);
+                showToast(voteType === 'like' ? 'ধন্যবাদ! আপনার ভোট গণনা করা হয়েছে' : 'আপনার প্রতিক্রিয়া জানানোর জন্য ধন্যবাদ');
+                loadReports();
+            } catch (error) {
+                console.error('Vote error:', error);
+                showToast('ভোট দিতে সমস্যা হয়েছে', true);
+            }
+        }
+        
+        async function submitReport(formData) {
+            if (!supabaseClient) {
+                showToast('Supabase সংযোগ নেই', true);
+                return false;
+            }
+            
+            if (!selectedLatLng) {
+                showToast('অবস্থান নির্বাচন করুন', true);
+                return false;
+            }
+            
+            try {
+                const { error } = await supabaseClient
+                    .from('reports')
+                    .insert([{
+                        latitude: parseFloat(formData.get('lat')),
+                        longitude: parseFloat(formData.get('lng')),
+                        area_name: formData.get('area_name'),
+                        title: formData.get('title'),
+                        description: formData.get('description'),
+                        severity: formData.get('severity'),
+                        likes: 0,
+                        dislikes: 0
+                    }]);
+                
+                if (error) throw error;
+                
+                showToast('রিপোর্ট সফলভাবে জমা হয়েছে!');
+                closeReportModal();
+                loadReports();
+                return true;
+            } catch (error) {
+                console.error('Submit error:', error);
+                showToast('রিপোর্ট জমা দিতে সমস্যা হয়েছে', true);
+                return false;
+            }
+        }
+        
+        function showEmptyState() {
+            if (reportsContainer) {
+                reportsContainer.innerHTML = `
+                    <div class="text-center py-12 text-muted">
+                        <svg class="w-12 h-12 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                        <p>কোনো রিপোর্ট নেই</p>
+                        <p class="text-sm mt-2">ম্যাপে ক্লিক করে প্রথম রিপোর্ট করুন</p>
+                    </div>`;
+            }
+            if (totalCountEl) totalCountEl.textContent = '0';
+            if (verifiedCountEl) verifiedCountEl.textContent = '0';
+            if (reportCountEl) reportCountEl.textContent = '0 টি রিপোর্ট';
+        }
+        
+        function updateStats(data) {
+            const total = data.length;
+            const verified = data.filter(r => getReportStatus(r) === 'verified').length;
+            
+            if (totalCountEl) totalCountEl.textContent = total;
+            if (verifiedCountEl) verifiedCountEl.textContent = verified;
+            if (reportCountEl) reportCountEl.textContent = `${total} টি রিপোর্ট`;
+        }
+        
+        function renderReportList(data) {
+            if (!reportsContainer) return;
+            
+            reportsContainer.innerHTML = data.map((report, index) => {
+                const status = getReportStatus(report);
+                const voted = hasVoted(report.id);
+                const isHidden = status === 'hidden';
+                
+                return `
+                <div class="report-card p-4 rounded-xl border border-border cursor-pointer ${isHidden ? 'opacity-50' : ''}" onclick="focusReport(${report.latitude}, ${report.longitude})">
+                    <div class="flex items-start gap-4">
+                        <div class="w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0" style="background: ${status === 'verified' ? 'rgba(245, 158, 11, 0.2)' : `${getSeverityColor(report.severity)}20`}; color: ${status === 'verified' ? '#f59e0b' : getSeverityColor(report.severity)}">
+                            ${status === 'verified' ? '<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M6.267 3.455a3.066 3.066 0 001.745-.723 3.066 3.066 0 013.976 0 3.066 3.066 0 001.745.723 3.066 3.066 0 012.812 2.812c.051.643.304 1.254.723 1.745a3.066 3.066 0 010 3.976 3.066 3.066 0 00-.723 1.745 3.066 3.066 0 01-2.812 2.812 3.066 3.066 0 00-1.745.723 3.066 3.066 0 01-3.976 0 3.066 3.066 0 00-1.745-.723 3.066 3.066 0 01-2.812-2.812 3.066 3.066 0 00-.723-1.745 3.066 3.066 0 010-3.976 3.066 3.066 0 00.723-1.745 3.066 3.066 0 012.812-2.812zm7.44 5.252a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>' : index + 1}
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-2 mb-1">
+                                <h4 class="font-semibold text-fg truncate">${report.title}</h4>
+                                ${status === 'verified' ? '<span class="badge-verified"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg> ভেরিফাইড</span>' : ''}
+                                ${isHidden ? '<span class="badge-hidden">লুকানো</span>' : ''}
+                            </div>
+                            <p class="text-sm text-muted truncate">${report.area_name}</p>
+                            <p class="text-xs text-muted mt-1">${formatDate(report.created_at)}</p>
+                        </div>
+                        <div class="flex flex-col items-end gap-1 shrink-0">
+                            <div class="flex items-center gap-2">
+                                <button onclick="event.stopPropagation(); handleVote('${report.id}', 'like')" class="vote-btn flex items-center gap-1 px-2 py-1 rounded-lg bg-green-500/10 text-green-400 text-xs font-medium hover:bg-green-500/20 ${voted ? 'voted' : ''}">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5"/></svg>
+                                    ${report.likes || 0}
+                                </button>
+                                <button onclick="event.stopPropagation(); handleVote('${report.id}', 'dislike')" class="vote-btn flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-500/10 text-gray-400 text-xs font-medium hover:bg-gray-500/20 ${voted ? 'voted' : ''}">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 018.736 3h4.018a2 2 0 01.485.06l3.76.94m-7 10v5a2 2 0 002 2h.096c.5 0 .905-.405.905-.904 0-.715.211-1.413.608-2.008L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5"/></svg>
+                                    ${report.dislikes || 0}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+        
+        function focusReport(lat, lng) {
+            if (map) map.setView([lat, lng], 16);
+        }
+        
+        function setupEventListeners() {
+            if (addReportBtn) addReportBtn.addEventListener('click', () => showToast('রিপোর্ট করতে ম্যাপে ক্লিক করুন'));
+            if (closeModalBtn) closeModalBtn.addEventListener('click', closeReportModal);
+            if (modalOverlay) modalOverlay.addEventListener('click', closeReportModal);
+            
+            if (reportForm) {
+                reportForm.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    if (submitBtn) {
+                        submitBtn.disabled = true;
+                        submitBtn.innerHTML = '<svg class="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-width="2" stroke-dasharray="30 60"/></svg> জমা হচ্ছে...';
+                    }
+                    await submitReport(new FormData(reportForm));
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg> রিপোর্ট জমা দিন';
+                    }
+                });
+            }
+            
+            if (locateMeBtn) locateMeBtn.addEventListener('click', locateUser);
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeReportModal(); });
+        }
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            reportModal = document.getElementById('reportModal');
+            reportForm = document.getElementById('reportForm');
+            reportsContainer = document.getElementById('reportsContainer');
+            addReportBtn = document.getElementById('addReportBtn');
+            closeModalBtn = document.getElementById('closeModalBtn');
+            modalOverlay = document.getElementById('modalOverlay');
+            latInput = document.getElementById('latInput');
+            lngInput = document.getElementById('lngInput');
+            selectedLocationEl = document.getElementById('selectedLocation');
+            totalCountEl = document.getElementById('totalCount');
+            verifiedCountEl = document.getElementById('verifiedCount');
+            reportCountEl = document.getElementById('reportCount');
+            locateMeBtn = document.getElementById('locateMeBtn');
+            submitBtn = document.getElementById('submitBtn');
+            
+            setupEventListeners();
+            initMap();
+            initSupabase();
+        });
+        
+        window.focusReport = focusReport;
+        window.handleVote = handleVote;
+    </script>
+</body>
+</html>
